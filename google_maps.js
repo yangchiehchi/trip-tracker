@@ -1,9 +1,10 @@
 // Everything that talks to Google Maps. No page code in here.
 //
 // Google's terms (https://cloud.google.com/maps-platform/terms/maps-service-terms):
-// - Its routes and addresses may not be kept, only place IDs. So a saved quote keeps
-//   what the person typed, and the route is asked for again when it's opened.
-// - They may not be shown on another company's map.
+// - Its routes and addresses may not be kept, only place IDs. The app no longer asks
+//   for either: the routes it shows are the ones recorded with the phone's GPS.
+// - Google's map may not be shown alongside another company's map. The fog, and the
+//   sketches the Map tab draws without a key, are the app's own drawings, not maps.
 window.GoogleMaps = (function () {
   "use strict";
 
@@ -42,7 +43,7 @@ window.GoogleMaps = (function () {
   }
 
   const OFFLINE = "Couldn’t reach Google Maps. Check your connection and try again.";
-  const NO_KEY = "Maps and quotes need a Google Maps key on this device.";
+  const NO_KEY = "Maps need a Google Maps key on this device.";
   const REFUSED = "Google Maps refused the key saved on this device.";
 
   let loading = null;
@@ -99,108 +100,6 @@ window.GoogleMaps = (function () {
     return new MapsError(navigator.onLine ? "Google Maps couldn’t answer that. Please try again in a minute." : OFFLINE);
   }
 
-  // ---------------------------------------------------------------- Addresses
-
-  const withoutUnit = (text) => text
-    .replace(/^\s*(?:(?:unit|suite|apt\.?|apartment)\s*#?|#)\s*\w+\s*[-,]?\s*/i, "")
-    .replace(/^\s*\w+\s*-\s*(?=\d)/, "")
-    .trim();
-
-  // A street can be found without the house number, which could be far off.
-  // Returns the number if it's missing from the match.
-  function missingNumber(text, address) {
-    const [, number] = withoutUnit(text).match(/^(\d+)[a-z]?\s+\S/i) || [];
-    return number && !new RegExp(`\\b${number}\\b`).test(address) ? number : null;
-  }
-
-  function homeRegion() {
-    try {
-      return new Intl.Locale(navigator.language).region?.toLowerCase();
-    } catch (_error) {
-      return undefined;
-    }
-  }
-
-  // near: prefer matches around this place. id: from an earlier quote, if any.
-  async function place(text, id, near) {
-    const { Geocoder } = await library("geocoding");
-    const request = { address: text, region: homeRegion() };
-    if (near) {
-      const [lat, lng] = near;
-      request.bounds = { south: lat - 1.5, north: lat + 1.5, west: lng - 2, east: lng + 2 };
-    }
-    let match;
-    try {
-      match = (await new Geocoder().geocode(id ? { placeId: id } : request)).results[0];
-    } catch (error) {
-      if (/ZERO_RESULTS|NOT_FOUND|INVALID_REQUEST/.test(`${error?.code} ${error?.message}`)) {
-        if (id) {
-          return place(text, null, near); // Google retires place IDs now and then
-        }
-      } else {
-        throw explain(error);
-      }
-    }
-    if (!match) {
-      throw new MapsError(`Couldn’t find “${text}”. Check the spelling and include the city.`);
-    }
-    const number = missingNumber(text, match.formatted_address);
-    if (number) {
-      throw new MapsError(`Found the street for “${text}”, but not number ${number}, so the quote could be well off. Check the address, or enter a nearby corner.`);
-    }
-    return {
-      id: match.place_id,
-      address: match.formatted_address,
-      spot: [match.geometry.location.lat(), match.geometry.location.lng()]
-    };
-  }
-
-  // ---------------------------------------------------------------- Routes
-
-  // Points are [latitude, longitude, 0], with a fourth value of 2 for the ferry parts.
-  async function route(from, to) {
-    const { Route } = await library("routes");
-    const at = ([lat, lng]) => ({ lat, lng });
-    let best;
-    try {
-      const { routes } = await Route.computeRoutes({
-        origin: at(from.spot),
-        destination: at(to.spot),
-        travelMode: "DRIVING",
-        routingPreference: "TRAFFIC_AWARE",
-        polylineQuality: "HIGH_QUALITY",
-        fields: ["path", "legs", "durationMillis", "distanceMeters"]
-      });
-      best = routes?.[0];
-    } catch (error) {
-      throw explain(error);
-    }
-    if (!best) {
-      throw new MapsError("There’s no driving route between those two places.");
-    }
-    const points = [];
-    for (const step of best.legs.flatMap((leg) => leg.steps)) {
-      const ferry = /ferry/i.test(step.maneuver || "");
-      step.path.forEach(({ lat, lng }, i) => {
-        const last = points.at(-1);
-        if (!last || last[0] !== lat || last[1] !== lng) {
-          points.push(i && ferry ? [lat, lng, 0, 2] : [lat, lng, 0]);
-        }
-      });
-    }
-    if (points.length < 2 || best.distanceMeters < 20) {
-      throw new MapsError("Those two addresses are the same place.");
-    }
-    return { points, ms: best.durationMillis };
-  }
-
-  // Both places and the route between them.
-  async function directions({ from, to, fromId, toId }) {
-    const start = await place(from, fromId);
-    const end = await place(to, toId, start.spot);
-    return { start, end, ...await route(start, end) };
-  }
-
   // ---------------------------------------------------------------- Maps
 
   // lines: { spots, color, width, dashed, casing, onclick }. marks: { spot, text, color }.
@@ -254,8 +153,51 @@ window.GoogleMaps = (function () {
     map.fitBounds(bounds, 40);
   }
 
+  // A map with fog over it, for the Map tab. Returns { show }, or null if the box left the
+  // page while Google was loading. show({ paint, bounds }) puts a new fog on the same map,
+  // so moving between months doesn't load another map. Paint is Unlock.paint with its
+  // layers filled in; bounds, if given, is where to look.
+  async function fogMap(box) {
+    const { Map } = await library("maps");
+    const { Size } = await library("core");
+    if (!box.isConnected) {
+      return null;
+    }
+    const map = new Map(box, {
+      mapTypeControl: false, streetViewControl: false, fullscreenControl: false, cameraControl: false,
+      zoomControl: true, clickableIcons: false, gestureHandling: "cooperative", maxZoom: 18,
+      center: { lat: 20, lng: 0 }, zoom: 2
+    });
+    const ratio = Math.min(2, window.devicePixelRatio || 1);
+    return {
+      show({ paint, bounds }) {
+        map.overlayMapTypes.clear();
+        map.overlayMapTypes.push({
+          tileSize: new Size(256, 256),
+          maxZoom: 22,
+          name: "Fog",
+          getTile(coord, zoom, doc) {
+            const canvas = doc.createElement("canvas");
+            canvas.width = canvas.height = 256 * ratio;
+            canvas.style.width = canvas.style.height = "256px";
+            const ctx = canvas.getContext("2d");
+            ctx.scale(ratio, ratio);
+            const count = 2 ** zoom;
+            const x = ((coord.x % count) + count) % count; // the map repeats round the world
+            paint(ctx, 256, 256, { scale: 256 * count, x: x * 256, y: coord.y * 256 });
+            return canvas;
+          },
+          releaseTile() {}
+        });
+        if (bounds) {
+          map.fitBounds(bounds, 32);
+        }
+      }
+    };
+  }
+
   return {
-    key, setKey, directions, draw, missingNumber, MapsError, explain,
+    key, setKey, draw, fogMap, MapsError, explain,
     whenRefused: (callback) => { onrefused = callback; }
   };
 })();

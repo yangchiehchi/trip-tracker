@@ -1,7 +1,7 @@
 {
   "name": "Trip Tracker",
   "short_name": "Trip Tracker",
-  "description": "Plan and track trips in a plug-in hybrid, and see what they cost.",
+  "description": "Record your drives with GPS and unlock the map, month by month.",
   "start_url": "./",
   "scope": ".",
   "display": "standalone",

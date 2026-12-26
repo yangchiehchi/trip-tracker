@@ -10,12 +10,12 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="default">
     <meta name="apple-mobile-web-app-title" content="Trip Tracker">
     <meta name="format-detection" content="telephone=no">
-    <meta name="description" content="See what a trip costs in your plug-in hybrid, whether charging or gas is cheaper, and keep a map of your drives.">
+    <meta name="description" content="Record your drives with GPS and unlock the map, month by month, wherever you go.">
     <title>Trip Tracker</title>
     <link rel="manifest" href="manifest.webmanifest">
     <link rel="apple-touch-icon" href="icons/icon-192.png">
     <link rel="icon" href="icons/icon-192.png">
-    <link rel="stylesheet" href="styles.css?v=8">
+    <link rel="stylesheet" href="styles.css?v=9">
   </head>
   <body>
     <!-- Shown in a browser tab, not once installed: like an iOS Smart App Banner -->
@@ -35,32 +35,29 @@
     </header>
     <main id="app"></main>
     <nav class="tab-bar" aria-label="Main">
-      <a href="#/car" data-tab="garage">
-        <svg viewBox="0 0 28 28" aria-hidden="true"><path d="M3.6 24.2V11.4L14 4.6l10.4 6.8v12.8" class="line"/><path d="M8 24.2V14.6h12v9.6M8 17.8h12M8 21h12" class="line"/></svg>
-        <span>Garage</span>
-      </a>
-      <a href="#/quote" data-tab="quote">
-        <svg viewBox="0 0 28 28" aria-hidden="true"><path d="M14 25.5s8.6-8 8.6-14.2a8.6 8.6 0 0 0-17.2 0c0 6.2 8.6 14.2 8.6 14.2z" class="line"/><circle cx="14" cy="11.3" r="3.1" class="line"/></svg>
-        <span>Quote</span>
-      </a>
       <a href="#/track" data-tab="track">
         <svg viewBox="0 0 28 28" aria-hidden="true"><path d="M24.2 3.8 3.6 12.4c-.8.3-.7 1.4.1 1.6l9 2.3 2.3 9c.2.8 1.3.9 1.6.1z" class="line"/></svg>
         <i class="live" id="liveDot" role="img" aria-label="recording" hidden></i>
         <span>Track</span>
       </a>
+      <a href="#/map" data-tab="map">
+        <svg viewBox="0 0 28 28" aria-hidden="true"><path d="M3.6 7.2 10 4.6l8 3 6.4-2.6v16.2L18 23.8l-8-3-6.4 2.6z" class="line"/><path d="M10 4.6v16.2M18 7.6v16.2" class="line"/></svg>
+        <span>Map</span>
+      </a>
       <a href="#/drives" data-tab="drives">
         <svg viewBox="0 0 28 28" aria-hidden="true"><path d="M10.5 7.5h13M10.5 14h13M10.5 20.5h13" class="line"/><circle cx="5.5" cy="7.5" r="1.6"/><circle cx="5.5" cy="14" r="1.6"/><circle cx="5.5" cy="20.5" r="1.6"/></svg>
-        <span>Results</span>
+        <span>Drives</span>
       </a>
-      <a href="#/backup" data-tab="backup">
+      <a href="#/settings" data-tab="settings">
         <svg viewBox="0 0 28 28" aria-hidden="true"><circle cx="14" cy="14" r="9.4" class="teeth"/><circle cx="14" cy="14" r="7.4" class="line"/><circle cx="14" cy="14" r="3" class="line"/></svg>
         <span>Settings</span>
       </a>
     </nav>
     <noscript>This page needs JavaScript to run.</noscript>
-    <script src="drives.js?v=2" defer></script>
-    <script src="examples.js" defer></script>
-    <script src="google_maps.js?v=2" defer></script>
-    <script src="app.js?v=16" defer></script>
+    <script src="drives.js?v=3" defer></script>
+    <script src="examples.js?v=2" defer></script>
+    <script src="unlock.js" defer></script>
+    <script src="google_maps.js?v=3" defer></script>
+    <script src="app.js?v=17" defer></script>
   </body>
 </html>

@@ -23,8 +23,10 @@
   --red: #d70015;
   --red-soft: rgb(255 59 48 / 15%);
   --orange: #c93400;
-  --charge-sign: linear-gradient(160deg, #1a9149, #0f7438);
-  --gas-sign: linear-gradient(160deg, #0a6cff, #004fc4);
+  --fog: rgb(30 34 48 / 72%);         /* over Google's map */
+  --fog-sketch: rgb(58 62 76 / 92%);  /* over plain land, without a key */
+  --land: #e4ebe3;
+  --route: #0a7d5e;
   --glass: rgb(255 255 255 / 60%);
   --glass-edge: rgb(255 255 255 / 80%);
   --glass-line: rgb(0 0 0 / 7%);
@@ -74,6 +76,9 @@
     --red: #ff6961;
     --red-soft: rgb(255 69 58 / 20%);
     --orange: #ff9f0a;
+    --fog-sketch: rgb(14 15 20 / 94%);
+    --land: #4d6f62;
+    --route: #3dd6a3;
     --glass: rgb(30 30 32 / 58%);
     --glass-edge: rgb(255 255 255 / 14%);
     --glass-line: rgb(255 255 255 / 6%);
@@ -247,8 +252,8 @@ p a, .list-footer a { text-decoration: underline; text-decoration-thickness: fro
   bottom: var(--tab-gap);
   z-index: 10;
   display: grid;
-  grid-template-columns: repeat(5, 1fr);
-  width: min(30rem, 100% - 32px - env(safe-area-inset-left) - env(safe-area-inset-right));
+  grid-template-columns: repeat(4, 1fr);
+  width: min(26rem, 100% - 32px - env(safe-area-inset-left) - env(safe-area-inset-right));
   height: var(--tab);
   padding: 4px;
   border-radius: calc(var(--tab) / 2);
@@ -484,53 +489,7 @@ button.row.setting:disabled { opacity: 1; }
 
 .empty { color: var(--secondary); }
 
-/* ---------------------------------------------------------------- Pick one (car, charger) */
-
-.choice { padding: 0; --line-from: 3.1rem; }
-
-.pick {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  align-items: center;
-  gap: 0.75rem;
-  align-self: stretch;
-  min-height: var(--row);
-  margin: 0;
-  padding: 0.65rem 0 0.65rem 0.75rem;
-  border: 0;
-  border-radius: 0;
-  color: inherit;
-  background: none;
-  font: inherit;
-  text-align: left;
-}
-
-a.pick { padding-right: var(--inset); --line-from: var(--inset); }
-.choice:has(a.pick) { --line-from: var(--inset); }
-
-/* The checkmark shows which one you picked, as in Wi-Fi settings */
-.check { flex: none; width: 1.35rem; height: 1rem; }
-
-[aria-pressed="true"] .check {
-  background: var(--tint);
-  -webkit-mask: var(--checkmark) center / contain no-repeat;
-  mask: var(--checkmark) center / contain no-repeat;
-}
-
-.edit {
-  flex: none;
-  display: grid;
-  place-items: center;
-  width: 3.3rem;
-  align-self: stretch;
-  color: var(--tint);
-}
-
-.edit svg { width: 1.4rem; height: 1.4rem; fill: none; stroke: currentColor; stroke-width: 1.6; }
-.edit svg .dot { fill: currentColor; stroke: none; }
-.edit:active { opacity: 0.4; }
-
+/* A row that adds something, with a plus in a circle */
 .add { gap: 0.7rem; }
 
 .plus {
@@ -578,22 +537,6 @@ a.pick { padding-right: var(--inset); --line-from: var(--inset); }
 .notice a { text-decoration: underline; text-decoration-thickness: from-font; text-underline-offset: 0.15em; }
 .notice .actions { margin-top: 0.6rem; }
 form + :is(.notice, .signal):not(:empty) { margin-top: 1.25rem; }
-
-/* ---------------------------------------------------------------- Progress through the questions */
-
-.progress {
-  display: flex;
-  align-items: center;
-  gap: 0.75rem;
-  margin: 0 0 0.6rem;
-  color: var(--secondary);
-  font-size: 0.765rem;
-  font-weight: 500;
-}
-
-.lane { display: grid; flex: 1; grid-template-columns: repeat(3, 1fr); gap: 4px; max-width: 8rem; }
-.lane i { height: 4px; border-radius: 2px; background: var(--fill); }
-.lane i.done { background: var(--tint); }
 
 /* ---------------------------------------------------------------- Buttons */
 
@@ -741,20 +684,6 @@ fieldset { margin: 0; padding: 0; border: 0; min-width: 0; }
 .error:empty { display: none; }
 .field:has([aria-invalid="true"]) > label { color: var(--red); }
 
-/* One big number, alone on the screen */
-.big {
-  grid-template-columns: minmax(0, 1fr);
-  justify-items: stretch;
-  row-gap: 0.25rem;
-  padding: 0.9rem var(--inset) 1rem;
-}
-
-.big > label { color: var(--secondary); font-size: 0.882rem; }
-.big .entry { justify-content: flex-start; font-family: ui-rounded, system-ui, sans-serif; font-size: 2.4rem; font-weight: 600; line-height: 1.15; }
-.big .entry input { padding: 0; text-align: left; }
-.big .entry .unit { font-family: system-ui, -apple-system, sans-serif; font-size: 1.1rem; font-weight: 400; }
-.big .entry .unit:first-child { font-family: inherit; font-size: inherit; font-weight: inherit; color: var(--label); }
-
 /* Segmented control */
 .segmented { display: grid; grid-template-columns: 1fr; row-gap: 0.55rem; padding-block: 0.75rem; }
 .segmented legend { float: left; padding: 0; }
@@ -800,35 +729,11 @@ fieldset { margin: 0; padding: 0; border: 0; min-width: 0; }
 nav.segments { margin: 0 0 1.25rem; }
 nav.segments a { min-height: 2.15rem; }
 
-/* Disclosure: a row that opens to show more rows */
-details { margin: 0; }
-details > summary { list-style: none; }
-details > summary::-webkit-details-marker { display: none; }
-summary.row { justify-content: space-between; color: var(--label); }
-
-summary.row::after {
-  content: "";
-  flex: none;
-  width: 8px;
-  height: 14px;
-  background: var(--tint);
-  -webkit-mask: var(--chevron) center / contain no-repeat;
-  mask: var(--chevron) center / contain no-repeat;
-  transition: transform 0.2s;
-}
-
-details[open] > summary.row::after { transform: rotate(90deg); }
-
 /* ---------------------------------------------------------------- Facts */
 
 dl.list-body .row, dl .row { justify-content: space-between; }
 dt { color: var(--label); }
 dd { margin: 0 0 0 auto; color: var(--secondary); text-align: right; font-variant-numeric: tabular-nums; }
-
-/* From and to: the address under its label */
-.place .row { display: grid; justify-content: stretch; gap: 0.1rem; }
-.place dt { color: var(--secondary); font-size: 0.765rem; }
-.place dd { margin: 0; color: var(--label); text-align: left; overflow-wrap: anywhere; }
 
 /* ---------------------------------------------------------------- Track a drive */
 
@@ -883,219 +788,79 @@ dd { margin: 0 0 0 auto; color: var(--secondary); text-align: right; font-varian
 .signal { margin: 0 var(--inset) 0.5rem; font-weight: 600; text-align: center; }
 .round ~ .hint { text-align: center; text-wrap: balance; }
 .hint.centred { text-align: center; text-wrap: balance; }
-.skip { display: block; margin-top: 0.5rem; padding: 0.75rem; text-align: center; }
-.skip:active { opacity: 0.4; }
-
-/* ---------------------------------------------------------------- Fuel gauge */
-
-.fuel-card { padding: 1rem var(--inset) 0.6rem; }
-.fuel-level { display: grid; grid-template-columns: 7.5rem 1fr; align-items: center; gap: 1.25rem; }
-.fuel-level .stack { gap: 0.15rem; }
-.fuel-level strong { font-family: ui-rounded, system-ui, sans-serif; font-size: 2.6rem; font-weight: 600; line-height: 1.1; font-variant-numeric: tabular-nums; }
-.fuel-level .stack span { font-size: 0.882rem; }
-.fuel-level .stack span:empty { display: none; }
-
-/* Always dark, like the car's display */
-.gauge { display: block; width: 100%; height: auto; max-height: 15rem; border-radius: 16px; background: #1c1c1e; }
-.gauge :is(line, path, circle) { fill: none; stroke: #d6d6d6; }
-.gauge .rim { stroke-width: 2.5; }
-.gauge .fine { stroke: #8a8a8a; stroke-width: 2; }
-.gauge .minor { stroke-width: 5; }
-.gauge .major { stroke-width: 9; }
-.gauge .end { stroke-width: 11; }
-.gauge .needle { stroke: #ffffff; stroke-width: 10; }
-.gauge .level { stroke: none; }
-.gauge .pump { stroke-width: 3; }
-.gauge text { fill: #ffffff; font-size: 48px; text-anchor: middle; dominant-baseline: central; }
-
-/* Switch: a checkbox drawn like the iPhone's, on the right of its row */
-.row.switch { justify-content: space-between; cursor: pointer; }
-input[role="switch"] {
-  appearance: none;
-  position: relative;
-  flex: none;
-  width: 3.2rem;
-  height: 1.95rem;
-  margin: 0;
-  border-radius: 999px;
-  background: var(--fill-3);
-  cursor: pointer;
-  transition: background-color 0.2s;
-}
-input[role="switch"]::after {
-  content: "";
-  position: absolute;
-  top: 0.125rem;
-  left: 0.125rem;
-  width: 1.7rem;
-  height: 1.7rem;
-  border-radius: 50%;
-  background: #fff;
-  box-shadow: 0 2px 6px rgb(0 0 0 / 20%);
-  transition: transform 0.2s;
-}
-input[role="switch"]:checked { background: var(--tint); }
-input[role="switch"]:checked::after { transform: translateX(1.25rem); }
-input[role="switch"]:focus-visible { outline: 3px solid var(--tint); outline-offset: 2px; }
-
-/* Stepper: minus and plus in one capsule */
-.stepper {
-  display: inline-grid;
-  grid-template-columns: 1fr 1fr;
-  justify-self: start;
-  width: 6.5rem;
-  margin-top: 0.6rem;
-  border-radius: 999px;
-  background: var(--fill-3);
-}
-
-.stepper button {
-  position: relative;
-  height: 2.1rem;
-  padding: 0;
-  border: 0;
-  border-radius: 999px;
-  color: var(--label);
-  background: none;
-  font-size: 1.35rem;
-  line-height: 1;
-}
-
-.stepper button + button::before {
-  content: "";
-  position: absolute;
-  top: 25%;
-  bottom: 25%;
-  left: -0.5px;
-  width: 1px;
-  background: var(--separator);
-}
-
-.stepper button:active { background: var(--fill); }
-
-.fuel-slider { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 0.75rem; margin-top: 0.75rem; color: var(--secondary); font-size: 0.765rem; font-weight: 600; }
-
-/* Battery and fuel together: the whole dial across the card, each readout under its side */
-.fuel-card.levels { padding-inline: 0.6rem; }
-.gauge.dial { max-height: none; border-radius: 20px; }
-.levels-readouts { display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem; margin: 1rem 0.4rem 0.25rem; }
-.levels-readouts .stack { gap: 0.15rem; }
-.levels-readouts .stack:last-child { justify-items: end; text-align: right; }
-.levels-readouts .stack:last-child .stepper { justify-self: end; }
-.levels-readouts strong { font-family: ui-rounded, system-ui, sans-serif; font-size: 2.6rem; font-weight: 600; line-height: 1.1; font-variant-numeric: tabular-nums; }
-.levels-readouts .stack span { font-size: 0.882rem; }
-.levels-readouts .stack span:empty { display: none; }
-.levels .fuel-slider { grid-template-columns: auto auto 1fr auto; margin: 0.25rem 0.4rem 0; }
-.slider-symbol { width: 1.6rem; height: auto; }
-/* The battery's percentage, typed: looks like the number, dotted underneath as a hint */
-.percent-input {
-  font: inherit;
-  color: inherit;
-  width: 3ch;
-  min-width: 1.3ch;
-  padding: 0;
-  border: 0;
-  border-bottom: 2px dotted var(--secondary);
-  border-radius: 0;
-  background: transparent;
-  text-align: inherit;
-}
-.percent-input:focus { outline: none; border-bottom: 2px solid var(--tint); }
-.stack strong .percent-sign { color: inherit; font-size: inherit; }
-.slider-symbol path { fill: none; stroke: currentColor; stroke-width: 3; stroke-linejoin: round; }
-
-/* Slider: a thin track filled in the accent colour, with a capsule to drag */
-input[type="range"] {
-  --fill-to: 50%;
-  width: 100%;
-  height: 2.75rem;
-  margin: 0;
-  background: transparent;
-  cursor: pointer;
-  -webkit-appearance: none;
-  appearance: none;
-}
-
-input[type="range"]::-webkit-slider-runnable-track {
-  height: 6px;
-  border-radius: 3px;
-  background: linear-gradient(to right, var(--tint-fill) var(--fill-to), var(--fill) var(--fill-to));
-}
-
-input[type="range"]::-webkit-slider-thumb {
-  width: 38px;
-  height: 24px;
-  margin-top: -9px;
-  border: 0;
-  border-radius: 12px;
-  background: #ffffff;
-  box-shadow: var(--thumb-shadow);
-  -webkit-appearance: none;
-  appearance: none;
-  transition: transform 0.15s;
-}
-
-input[type="range"]:active::-webkit-slider-thumb { transform: scale(1.12); }
-input[type="range"]::-moz-range-track { height: 6px; border-radius: 3px; background: var(--fill); }
-input[type="range"]::-moz-range-progress { height: 6px; border-radius: 3px; background: var(--tint-fill); }
-input[type="range"]::-moz-range-thumb { width: 38px; height: 24px; border: 0; border-radius: 12px; background: #ffffff; box-shadow: var(--thumb-shadow); }
-
-.fuel + .fuel { margin-top: 0; }
-
-/* ---------------------------------------------------------------- The answer */
-
-.sign {
-  margin: 0.2rem 0 2rem;
-  padding: 1.6rem 1.4rem 1.5rem;
-  border-radius: 28px;
-  color: #ffffff;
-  background: var(--charge-sign);
-  box-shadow: 0 12px 30px -12px rgb(15 116 56 / 60%);
-}
-
-.sign.gas { background: var(--gas-sign); box-shadow: 0 12px 30px -12px rgb(0 79 196 / 60%); }
-.sign.tie { background: linear-gradient(160deg, #48484a, #2c2c2e); box-shadow: none; }
-
-.sign h1 {
-  margin: 0 0 0.4rem;
-  font-family: ui-rounded, system-ui, sans-serif;
-  font-size: clamp(2.6rem, 13vw, 3.6rem);
-  font-weight: 700;
-  line-height: 1.05;
-  letter-spacing: 0;
-  font-variant-numeric: tabular-nums;
-}
-
-.sign p { margin: 0; font-size: 1.06rem; font-weight: 500; }
-.sign.quote p + p { margin-top: 0.3rem; font-size: 0.882rem; font-weight: 400; opacity: 0.9; }
-
-/* Charging against gas, as two capsules */
-.bar { display: grid; grid-template-columns: 4.8rem 1fr 4.2rem; }
-.bar strong { font-weight: 600; text-align: right; font-variant-numeric: tabular-nums; }
-.track i { display: block; height: 0.75rem; border-radius: 999px; background: var(--green); }
-.bar.gas .track i { background: var(--blue); }
-
-.cost-total {
-  margin: 0;
-  padding: 0.75rem var(--inset);
-  font-family: ui-rounded, system-ui, sans-serif;
-  font-size: 2.3rem;
-  font-weight: 700;
-  line-height: 1.15;
-  font-variant-numeric: tabular-nums;
-}
-
-.economy { margin: 0 0 1.5rem; }
 
 /* ---------------------------------------------------------------- Maps */
 
 .map-block { margin-bottom: 2rem; }
 .map { height: min(22rem, 55vh); overflow: hidden; border-radius: var(--radius); background: var(--cell); isolation: isolate; }
 .map[hidden] { display: none; }
-.key { display: flex; flex-wrap: wrap; gap: 0.3rem 1.2rem; margin: 0.6rem var(--inset) 0; padding: 0; list-style: none; color: var(--secondary); font-size: 0.765rem; font-weight: 500; }
-.key li { display: flex; align-items: center; gap: 0.4rem; }
-.key i { width: 1.4rem; height: 0.35rem; border-radius: 999px; }
 .map-block .hint { margin-top: 0.6rem; }
+
+/* Without a Google Maps key: the fog drawn on its own, over plain land */
+.map.sketched { height: auto; aspect-ratio: 10 / 7; background: var(--land); }
+canvas.sketch { display: block; width: 100%; height: 100%; }
+
+/* ---------------------------------------------------------------- Unlocked map */
+
+.map-switch { margin-bottom: 0.75rem; padding: 0; }
+
+/* ‹ December 2026 › */
+.month-step { display: grid; grid-template-columns: 2.75rem 1fr 2.75rem; align-items: center; margin: 0 0 0.75rem; }
+.month-step h2 { font-size: 1.12rem; text-align: center; font-variant-numeric: tabular-nums; }
+
+.step {
+  display: grid;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  cursor: pointer;
+}
+
+.step::before {
+  content: "";
+  width: 9px;
+  height: 16px;
+  background: var(--tint);
+  -webkit-mask: var(--chevron) center / contain no-repeat;
+  mask: var(--chevron) center / contain no-repeat;
+}
+
+.step.back-step::before { transform: scaleX(-1); }
+.step:active { background: var(--fill-3); }
+.step:disabled::before { background: var(--tertiary); }
+.step:disabled { opacity: 1; cursor: default; background: none; }
+
+.readout.three { grid-template-columns: repeat(3, 1fr); margin: 0 0 0.6rem; }
+.readout.three strong { font-size: 1.65rem; }
+.readout.three + .hint { margin: 0 var(--inset) 2rem; }
+
+/* The year: a small sketch of each month */
+.month-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.6rem; margin: 0 0 1.25rem; }
+.month-grid[hidden] { display: none; }
+
+.month-card {
+  display: grid;
+  gap: 0.15rem;
+  padding: 0 0 0.55rem;
+  overflow: hidden;
+  border: 0;
+  border-radius: 18px;
+  color: var(--secondary);
+  background: var(--cell);
+  font: inherit;
+  font-size: 0.765rem;
+  text-align: center;
+  cursor: pointer;
+}
+
+.month-card canvas { aspect-ratio: 1; height: auto; margin-bottom: 0.35rem; background: var(--land); }
+.month-card .month-name { color: var(--label); font-size: 0.882rem; font-weight: 600; }
+.month-card:active { transform: scale(0.97); }
+.month-card:disabled { opacity: 0.45; cursor: default; transform: none; }
 
 /* A dot on the route with its label above, placed by google_maps.js */
 .map-mark {
@@ -1202,10 +967,6 @@ input[type="range"]::-moz-range-thumb { width: 38px; height: 24px; border: 0; bo
 }
 
 .steps strong { font-weight: 600; }
-
-/* Totals for all the drives: what each one cost, under its use */
-.readout .amount { margin-top: 0.35rem; color: var(--label); font-size: 1.06rem; font-weight: 600; font-variant-numeric: tabular-nums; }
-.totals { margin: 0; }
 
 /* ---------------------------------------------------------------- Motion */
 
