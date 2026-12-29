@@ -5,9 +5,9 @@
 
   // Shown under Settings > About. Raise it with each change to the live page. Keep it
   // on one line like this: Settings finds the live version by reading it from app.js.
-  const APP_VERSION = "3.1.0";
+  const APP_VERSION = "3.2.0";
 
-  const MAP_VIEW_KEY = "tripTracker.mapView.v1"; // month, total or year: what the Map tab shows
+  const MAP_VIEW_KEY = "tripTracker.mapView.v1"; // month or total: what the Map tab shows (year, until 3.2.0, is month)
 
   // Until version 2.10.0 these names started with evGas, not tripTracker. Move anything
   // saved under the old names before it's read. drives.js moves the drives.
@@ -125,15 +125,13 @@
   }
 
   const distanceText = (m) => m < 1000 ? `${Math.round(m / 10) * 10} m` : `${(m / 1000).toFixed(1)} km`;
-  // Kilometres alone, for the big numbers on the Map tab.
   const speedText = (ms) => `${Math.round(ms * 3.6)} km/h`;
-  const minutesText = (s) => s < 60 ? `${Math.round(s)} s` : s < 3600 ? `${Math.round(s / 60)} min` : `${Math.floor(s / 3600)} h ${Math.round((s % 3600) / 60)} min`;
+  // Kilometres alone, for the big numbers on the Map tab.
   const kmNumber = (m) => m >= 100000 ? String(Math.round(m / 1000)) : (m / 1000).toFixed(1);
   const areaNumber = (km2) => km2 >= 100 ? String(Math.round(km2)) : km2.toFixed(1);
   const areaText = (km2) => `${areaNumber(km2)} km²`;
 
-  const monthName = ({ year, month }, length = "long") =>
-    new Date(year, month, 1).toLocaleDateString(undefined, { month: length, year: length === "long" ? "numeric" : undefined });
+  const monthName = ({ year, month }) => new Date(year, month, 1).toLocaleDateString(undefined, { month: "long", year: "numeric" });
 
   // ---------------------------------------------------------------- Page helpers
 
@@ -385,14 +383,12 @@
 
   // ---------------------------------------------------------------- Map
 
-  // Three ways to look at it. Month (the first time): that month's drives clear the fog,
+  // Two ways to look at it. Month (the first time): that month's drives clear the fog,
   // and earlier months' only halfway. So far: everything up to the end of that month.
-  // Year: a small sketch of each month's drives.
-  const MAP_VIEWS = [["month", "Month"], ["total", "So far"], ["year", "Year"]];
+  const MAP_VIEWS = [["month", "Month"], ["total", "So far"]];
   const FAINT = 0.5; // how far earlier months clear the fog, in Month view
   let mapView = null; // read from storage when the Map tab first opens
   let mapMonth = null; // { year, month }: the newest drive's month at first
-  let mapYear = null;
 
   function savedMapView() {
     const saved = read(MAP_VIEW_KEY);
@@ -407,14 +403,12 @@
     const earlier = drives.filter((drive) => drive.started < start);
     const layers = view === "total"
       ? [{ drives: [...earlier, ...these], clear: 1 }]
-      : view === "alone"
-        ? [{ drives: these, clear: 1 }]
-        : [{ drives: earlier, clear: FAINT }, { drives: these, clear: 1 }];
+      : [{ drives: earlier, clear: FAINT }, { drives: these, clear: 1 }];
     return { these, earlier, layers, line: { drives: these, color: cssColor("--route"), width: 2.5 } };
   }
 
-  // The fog drawn on its own, without a map under it: for the months of a year, and
-  // when the browser can't show maps. Framed: the drives to fit in.
+  // The fog drawn on its own, without a map under it, when the browser can't show maps.
+  // Framed: the drives to fit in.
   function sketch(fog, framed, width, height, label = null) {
     const ratio = Math.min(2, window.devicePixelRatio || 1);
     const canvas = h("canvas", label
@@ -447,16 +441,13 @@
     if (Unlock.before(mapMonth, oldest)) {
       mapMonth = oldest;
     }
-    mapYear ??= mapMonth.year;
-    mapYear = Math.min(now.year, Math.max(oldest.year, mapYear));
     const past = Unlock.history(drives, Drives.distance);
     const notices = [
       drives.length && drives[0].route ? examplesNotice() : null,
       drives.length ? null : noticeCard({}, "The whole map is under fog until you drive. ", h("a", { href: "#/track" }, "Track a drive"), " to start unlocking it.")
     ];
 
-    // Switching between Year and the others lays the screen out again; between Month and
-    // So far, the same map stays.
+    // Switching between Month and So far keeps the same map.
     const radios = MAP_VIEWS.map(([value, label]) => {
       const input = h("input", { type: "radio", name: "mapView", value, checked: value === mapView, onchange: () => setView(value) });
       return [input, h("label", {}, input, h("span", {}, label))];
@@ -465,65 +456,15 @@
       h("div", { class: "segments" }, radios.map(([, label]) => label)));
     let redraw = () => {};
     function setView(value) {
-      const relayout = (value === "year") !== (mapView === "year");
       mapView = value;
       write(MAP_VIEW_KEY, value);
       radios.forEach(([input]) => { input.checked = input.value === value; });
-      if (relayout) {
-        render();
-      } else {
-        redraw();
-      }
+      redraw();
     }
-    return mapView === "year"
-      ? yearMap({ drives, now, oldest, past, notices, switcher })
-      : fullMap({ drives, now, oldest, past, notices, switcher, onredraw: (draw) => { redraw = draw; } });
+    return fullMap({ drives, now, oldest, past, notices, switcher, onredraw: (draw) => { redraw = draw; } });
   }
 
-  // Year: a small sketch of each month's drives, in a list.
-  function yearMap({ drives, now, oldest, past, notices, switcher }) {
-    const top = h("div");
-    const stats = h("div");
-    const grid = h("div", { class: "month-grid" });
-    const monthCard = (summary) => {
-      const month = { year: summary.year, month: summary.month };
-      const future = Unlock.before(now, month);
-      const fog = fogFor(drives, month, "alone");
-      const count = fog.these.length;
-      return h("button", {
-        type: "button", class: "month-card", disabled: future,
-        "aria-label": `${monthName(month)}: ${count ? `${plural(count, "drive")}, ${areaText(summary.newKm2)} new` : "no drives"}`,
-        onclick: () => {
-          mapMonth = month;
-          mapView = "month";
-          write(MAP_VIEW_KEY, "month");
-          render();
-        }
-      },
-      sketch(fog, fog.these, 160, 160),
-      h("span", { class: "month-name" }, monthName(month, "short")),
-      h("span", {}, count ? `${areaNumber(summary.newKm2)} km² new` : future ? "\u00a0" : "No drives"));
-    };
-    function redraw() {
-      top.replaceChildren(stepper(String(mapYear), mapYear > oldest.year, mapYear < now.year, (by) => {
-        mapYear += by;
-        redraw();
-      }));
-      const months = Array.from({ length: 12 }, (_, month) => Unlock.monthSummary(past, { year: mapYear, month }));
-      const sum = (key) => months.reduce((total, month) => total + (key === "drives" ? month.drives.length : month[key]), 0);
-      stats.replaceChildren(
-        readout("three",
-          ["Drives", String(sum("drives")), `in ${mapYear}`],
-          ["Distance", kmNumber(sum("metres")), "km"],
-          ["New area", areaNumber(sum("newKm2")), "km²"]),
-        h("p", { class: "hint" }, `${areaText(months[11].totalKm2)} unlocked in all by the end of ${mapYear}. Tap a month to see it on the map.`));
-      grid.replaceChildren(...months.map(monthCard));
-    }
-    redraw();
-    return [title("Map"), notices, switcher, top, grid, stats];
-  }
-
-  // Month and So far: the map fills the screen, with the controls on a card at the top
+  // The map fills the screen, with the controls on a card at the top
   // and the month's numbers on one at the bottom. The drives are framed between them.
   function fullMap({ drives, now, oldest, past, notices, switcher, onredraw }) {
     document.body.classList.add("full-map");
@@ -599,7 +540,6 @@
     function redraw() {
       step.replaceChildren(stepper(monthName(mapMonth), Unlock.before(oldest, mapMonth), Unlock.before(mapMonth, now), (by) => {
         mapMonth = Unlock.shift(mapMonth, by);
-        mapYear = mapMonth.year;
         redraw();
       }));
       const summary = Unlock.monthSummary(past, mapMonth);
@@ -764,7 +704,6 @@
       return null;
     }
     const metres = Drives.distance(drive);
-    const hours = (drive.ended - drive.started) / 3600000;
     const fresh = Unlock.history(shownDrives(), Drives.distance).firsts.get(drive.id) || 0;
     const month = Unlock.monthOf(drive.started);
     return [
@@ -775,50 +714,110 @@
       notice ? noticeCard({ role: "status" }, notice) : null,
       drive.route ? noticeCard({}, `This is an example, not a real drive: ${drive.route}.`) : null,
       routeMap(drive, drive.name ? `Map of ${drive.name}` : `Map of your drive on ${driveDate(drive)}`),
-      group({
-        header: "Drive",
-        footer: drive.points.some((point) => point[3]) ? "GPS was lost along the dashed part, so it’s drawn and measured as a straight line, and clears no fog." : null
-      },
-      h("dl", {},
-        fact("Distance", distanceText(metres)),
-        fact("Time", driveTime(drive)),
-        hours > 0 ? fact("Average speed", `${Math.round(metres / 1000 / hours)} km/h`) : null,
-        fact("New area unlocked", fresh > 0 ? areaText(fresh) : "None"))),
-      drivingGroup(drive.stats, metres),
+      driveCards(drive, metres, fresh),
       group({}, h("button", { type: "button", class: "row tinted plain", onclick: () => {
         mapMonth = month;
-        mapYear = month.year;
-        if ((mapView ?? savedMapView()) === "year") {
-          mapView = "month";
-        }
         go("map");
       } }, `See ${monthName(month)} on the map`)),
       drive.route ? null : deleteButton(drive)
     ];
   }
 
-  // Stops, top speed, braking and more, for drives recorded from version 3.1.0 on.
-  function drivingGroup(stats, metres) {
+  // The drive's numbers on cards: how far, how long, how fast and what it unlocked, then
+  // stops, top speed, braking and more, for drives recorded from version 3.1.0 on.
+  function driveCards(drive, metres, fresh) {
+    const seconds = (drive.ended - drive.started) / 1000;
+    const gaps = drive.points.some((point) => point[3]);
+    const cards = [statCard({},
+      h("div", { class: "readings two" },
+        reading("Distance", metres < 1000 ? [[String(Math.round(metres / 10) * 10), "m"]] : [[(metres / 1000).toFixed(1), "km"]]),
+        reading("Time", timeParts(seconds)),
+        reading("Average speed", [[seconds > 0 ? speedNumber(metres / seconds) : "–", "km/h"]]),
+        reading("New area", [[fresh > 0 ? areaNumber(fresh) : "0", "km²"]])),
+      gaps ? cardNote("GPS was lost along the dashed part, so it’s drawn and measured as a straight line, and clears no fog.") : null)];
+    const stats = drive.stats;
     if (!DriveStats.clean(stats)) {
-      return null;
+      return h("section", { class: "stat-cards" }, cards);
     }
-    const moving = stats.movingS > 0 ? stats.movingS : null;
-    return group({
-      header: "Driving",
-      footer: "Measured with the GPS while recording. Braking counts each stop from 20 km/h or faster, from the speed you slowed down from to standing still. Hard brakes and starts change speed by more than 0.3 g."
-    },
-    h("dl", {},
-      fact("Top speed", speedText(stats.topSpeed)),
-      moving ? fact("Average moving speed", speedText(metres / moving)) : null,
-      moving ? fact("Time moving", minutesText(stats.movingS)) : null,
-      fact("Stops", String(stats.stops)),
-      stats.stops ? fact("Time stopped", minutesText(stats.stoppedS)) : null,
-      stats.brakes ? fact("Average braking distance", `${Math.round(stats.brakeM / stats.brakes)} m`) : null,
-      stats.shortestBrake ? fact("Shortest braking distance", `${stats.shortestBrake[0]} m, from ${speedText(stats.shortestBrake[1])}`) : null,
-      fact("Hard brakes", String(stats.hardBrakes)),
-      fact("Hard starts", String(stats.hardStarts)),
-      stats.hardestBrake > 0.5 ? fact("Hardest braking", `${(stats.hardestBrake / DriveStats.G).toFixed(2)} g`) : null));
+    const total = stats.movingS + stats.stoppedS;
+    const smooth = !stats.hardBrakes && !stats.hardStarts;
+    cards.push(
+      statCard({ title: "Speed", icon: "speed", colour: "orange" },
+        h("div", { class: "readings" },
+          reading("Top speed", [[speedNumber(stats.topSpeed), "km/h"]], { accent: true }),
+          stats.movingS > 0 ? reading("Average while moving", [[speedNumber(metres / stats.movingS), "km/h"]]) : null)),
+      statCard({ title: "Moving and stopped", icon: "clock", colour: "green" },
+        h("div", { class: "readings" },
+          reading("Moving", timeParts(stats.movingS), { colour: "green" }),
+          reading("Stopped", timeParts(stats.stoppedS), { colour: "red" }),
+          reading(stats.stops === 1 ? "Stop" : "Stops", [[String(stats.stops), ""]])),
+        total > 0 ? h("div", { class: "split", "aria-hidden": "true" },
+          h("span", { class: "moving", style: `flex-grow: ${stats.movingS}` }),
+          stats.stoppedS > 0 ? h("span", { class: "stopped", style: `flex-grow: ${stats.stoppedS}` }) : null) : null),
+      statCard({ title: "Braking to a stop", icon: "brake", colour: "red" },
+        stats.brakes ? [
+          h("div", { class: "readings" },
+            reading("Average", [[String(Math.round(stats.brakeM / stats.brakes)), "m"]]),
+            stats.shortestBrake ? reading("Shortest", [[String(Math.round(stats.shortestBrake[0])), "m"]],
+              { accent: true, note: `from ${speedText(stats.shortestBrake[1])}` }) : null),
+          cardNote("Each stop from 20 km/h or faster, from where you began slowing down.")
+        ] : cardNote("No stops from 20 km/h or faster.")),
+      statCard({ title: "Smoothness", icon: "wheel", colour: "purple" },
+        h("div", { class: "readings" },
+          reading("Hard brakes", [[String(stats.hardBrakes), ""]], { accent: stats.hardBrakes > 0 }),
+          reading("Hard starts", [[String(stats.hardStarts), ""]], { accent: stats.hardStarts > 0 }),
+          stats.hardestBrake > 0.5 ? reading("Hardest braking", [[(stats.hardestBrake / DriveStats.G).toFixed(2), "g"]]) : null),
+        cardNote(smooth ? "A smooth drive: you never sped up or slowed down by more than 0.3 g."
+          : "Each time you sped up or slowed down by more than 0.3 g.")));
+    return h("section", { class: "stat-cards" }, cards, h("p", { class: "list-footer" }, "Measured with the GPS while recording."));
   }
+
+  // Simple line drawings for the cards' titles, in the card's colour.
+  const CARD_ICONS = {
+    speed: "M4 16a8 8 0 1 1 16 0 M12 16l4-5",
+    clock: "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18 M12 7v5l3 2",
+    brake: "M12 7a5 5 0 1 0 0 10a5 5 0 1 0 0-10 M5 5a10 10 0 0 0 0 14 M19 5a10 10 0 0 1 0 14",
+    wheel: "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18 M3.5 11h6 M14.5 11h6 M12 14v7 M12 10a2 2 0 1 0 0 4a2 2 0 1 0 0-4"
+  };
+
+  function cardIcon(name) {
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("aria-hidden", "true");
+    const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+    path.setAttribute("d", CARD_ICONS[name]);
+    svg.append(path);
+    return svg;
+  }
+
+  // One of a drive's cards: a coloured title over its numbers.
+  const statCard = ({ title, icon, colour }, ...content) => h("div", { class: colour ? `stat-card ${colour}` : "stat-card" },
+    title ? h("h2", {}, cardIcon(icon), title) : null, content);
+
+  // A big number with its unit after it in small type, under a label: 1 h 5 min. Accent
+  // draws the number in the card's colour; colour, in another.
+  const reading = (label, parts, { accent, colour, note } = {}) => h("div", { class: "reading" },
+    h("span", {}, label),
+    h("p", { class: accent ? "accent" : colour || null },
+      parts.map(([value, unit]) => [h("strong", {}, value), unit ? h("small", {}, unit) : null])),
+    note ? h("span", {}, note) : null);
+
+  const cardNote = (text) => h("p", { class: "card-note" }, text);
+
+  // "40" s, "12" min, or "1" h "5" min. None at all is "0" min.
+  function timeParts(seconds) {
+    if (seconds < 0.5) {
+      return [["0", "min"]];
+    }
+    if (seconds < 60) {
+      return [[String(Math.round(seconds)), "s"]];
+    }
+    const minutes = Math.round(seconds / 60);
+    return minutes < 60 ? [[String(minutes), "min"]]
+      : [[String(Math.floor(minutes / 60)), "h"], ...(minutes % 60 ? [[String(minutes % 60), "min"]] : [])];
+  }
+
+  const speedNumber = (ms) => String(Math.round(ms * 3.6));
 
   // The route on the map, or sketched under its fog if the browser can't show maps.
   function routeMap(drive, label) {
