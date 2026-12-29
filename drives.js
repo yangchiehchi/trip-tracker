@@ -17,7 +17,8 @@ window.Drives = (function () {
   // A drive is { id, started, ended, points }. Times are in ms, and ended is null
   // while recording. Each point is [latitude, longitude, seconds since the start],
   // with a fourth value of 1 if the route before it is missing.
-  // A drive has a name only if it was given one.
+  // A drive has a name only if it was given one, and stats (stats.js: stops, top speed,
+  // braking) if it was recorded from version 3.1.0 on.
   // Until version 3.0.0 the app also worked out costs: drives recorded then can have a
   // trip (the car, prices and gauge readings), and the database can hold quotes, which
   // have a quote. Neither is read or exported any more. A trip goes for good once its
@@ -26,6 +27,8 @@ window.Drives = (function () {
   // ---------------------------------------------------------------- Storage
 
   let opening = null;
+  let counter = null; // DriveStats.tracker, while recording
+  let speed = null; // m/s, at the last fix
   let finished = [];
 
   function database() {
@@ -161,7 +164,9 @@ window.Drives = (function () {
   }
 
   // Only what's used now, whatever else a drive was saved with.
-  const slim = ({ id, started, ended, points, name }) => ({ id, started, ended, points, ...(name ? { name } : {}) });
+  const slim = ({ id, started, ended, points, name, stats }) => ({
+    id, started, ended, points, ...(name ? { name } : {}), ...(DriveStats.clean(stats) ? { stats } : {})
+  });
 
   async function remove(id) {
     await removeMany([id]);
@@ -271,6 +276,8 @@ window.Drives = (function () {
       travelled = 0;
       mayHaveGap = false;
     }
+    counter = DriveStats.tracker(current.stats);
+    current.stats = counter.stats;
     lastFix = null;
     lastSaved = 0;
     signal = { status: "waiting", accuracy: null };
@@ -292,6 +299,11 @@ window.Drives = (function () {
     signal = { status: "good", accuracy: coords.accuracy };
     const now = Date.now();
     const time = timestamp > current.started && timestamp <= now ? timestamp : now;
+    counter?.add({
+      t: (time - current.started) / 1000, lat: coords.latitude, lng: coords.longitude,
+      speed: Number.isFinite(coords.speed) && coords.speed >= 0 ? coords.speed : null
+    });
+    speed = counter?.speed() ?? null;
     const point = [
       Number(coords.latitude.toFixed(5)),
       Number(coords.longitude.toFixed(5)),
@@ -376,6 +388,14 @@ window.Drives = (function () {
     } else if (state === "interrupted") {
       drive.ended = drive.started + drive.points.at(-1)[2] * 1000;
     }
+    const stats = DriveStats.finish(drive.stats);
+    if (stats) {
+      drive.stats = stats;
+    } else {
+      delete drive.stats;
+    }
+    counter = null;
+    speed = null;
     state = "unsaved";
     const worthKeeping = drive.points.length >= 2;
     try {
@@ -413,7 +433,7 @@ window.Drives = (function () {
     load, remove, removeMany, update, updateMany, eraseAll, add, start, stop, setName, isDrive, distance,
     list: () => finished,
     find: (id) => finished.find((drive) => drive.id === id) || null,
-    status: () => ({ state, problem, signal, started: current?.started ?? null, travelled, current }),
+    status: () => ({ state, problem, signal, started: current?.started ?? null, travelled, current, speed, stats: current?.stats ?? null }),
     clearProblem: () => { problem = ""; },
     // Called with "progress" for a new position, and with nothing when the state changes.
     listen: (callback) => { onchange = callback; }

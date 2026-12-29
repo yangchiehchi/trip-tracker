@@ -1,14 +1,17 @@
 // Always try the network first, so updates show up right away.
 // The saved copies are only used when offline.
-const CACHE_NAME = "trip-tracker-v25";
+const CACHE_NAME = "trip-tracker-v26";
 const APP_SHELL = [
   "./",
-  "./styles.css?v=9",
-  "./app.js?v=17",
-  "./drives.js?v=3",
+  "./maplibre/maplibre-gl.css?v=5.24.2",
+  "./maplibre/maplibre-gl.js?v=5.24.2",
+  "./styles.css?v=10",
+  "./app.js?v=18",
+  "./stats.js",
+  "./drives.js?v=4",
   "./examples.js?v=2",
   "./unlock.js",
-  "./google_maps.js?v=3",
+  "./maps.js",
   "./manifest.webmanifest",
   "./icons/icon-192.png",
   "./icons/icon-512.png",

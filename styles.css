@@ -23,8 +23,8 @@
   --red: #d70015;
   --red-soft: rgb(255 59 48 / 15%);
   --orange: #c93400;
-  --fog: rgb(30 34 48 / 72%);         /* over Google's map */
-  --fog-sketch: rgb(58 62 76 / 92%);  /* over plain land, without a key */
+  --fog: rgb(30 34 48 / 72%);         /* over the map */
+  --fog-sketch: rgb(58 62 76 / 92%);  /* over plain land, when the browser can't show maps */
   --land: #e4ebe3;
   --route: #0a7d5e;
   --glass: rgb(255 255 255 / 60%);
@@ -76,6 +76,7 @@
     --red: #ff6961;
     --red-soft: rgb(255 69 58 / 20%);
     --orange: #ff9f0a;
+    --fog: rgb(3 4 7 / 82%);           /* the dark map is dark too: darker still, so cleared roads show */
     --fog-sketch: rgb(14 15 20 / 94%);
     --land: #4d6f62;
     --route: #3dd6a3;
@@ -796,7 +797,7 @@ dd { margin: 0 0 0 auto; color: var(--secondary); text-align: right; font-varian
 .map[hidden] { display: none; }
 .map-block .hint { margin-top: 0.6rem; }
 
-/* Without a Google Maps key: the fog drawn on its own, over plain land */
+/* When the browser can't show maps: the fog drawn on its own, over plain land */
 .map.sketched { height: auto; aspect-ratio: 10 / 7; background: var(--land); }
 canvas.sketch { display: block; width: 100%; height: 100%; }
 
@@ -862,9 +863,8 @@ canvas.sketch { display: block; width: 100%; height: 100%; }
 .month-card:active { transform: scale(0.97); }
 .month-card:disabled { opacity: 0.45; cursor: default; transform: none; }
 
-/* A dot on the route with its label above, placed by google_maps.js */
+/* A dot on the route with its label above, placed by maps.js */
 .map-mark {
-  position: absolute;
   padding: 0.25rem 0.6rem;
   border-radius: 999px;
   color: #000000;
@@ -872,7 +872,6 @@ canvas.sketch { display: block; width: 100%; height: 100%; }
   box-shadow: 0 2px 8px rgb(0 0 0 / 30%);
   font: 600 12px/1.3 system-ui, -apple-system, sans-serif;
   white-space: nowrap;
-  transform: translate(-50%, calc(-100% - 14px));
 }
 
 .map-mark::after {
@@ -984,3 +983,125 @@ canvas.sketch { display: block; width: 100%; height: 100%; }
   --info: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill-rule='evenodd' d='M12 0a12 12 0 1 1 0 24 12 12 0 0 1 0-24zm-1.2 10v8h2.4v-8zM12 5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3z'/%3E%3C/svg%3E");
   --warning: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill-rule='evenodd' d='M10.3 1.6a2 2 0 0 1 3.4 0l9.9 17.4a2 2 0 0 1-1.7 3H2.1a2 2 0 0 1-1.7-3zM10.8 8v7h2.4V8zM12 16.5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3z'/%3E%3C/svg%3E");
 }
+
+/* ---------------------------------------------------------------- The map, full screen */
+
+/* Month and So far: the map fills the screen, under the cards and the tab bar */
+body.full-map { overflow: hidden; }
+body.full-map .nav-bar { display: none; }
+body.full-map main { width: 100%; padding: 0; }
+
+.map-area { position: absolute; inset: 0; }
+.map .map-area { position: relative; width: 100%; height: 100%; }
+.fog-layer { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+
+.full-map-area {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  background: var(--land);
+}
+.full-map-area .maplibregl-ctrl-bottom-right,
+.full-map-area .maplibregl-ctrl-bottom-left { bottom: var(--covered-bottom, 0px); }
+
+.map-card {
+  position: fixed;
+  left: 50%;
+  z-index: 5;
+  box-sizing: border-box;
+  width: min(36rem, 100% - 24px - env(safe-area-inset-left) - env(safe-area-inset-right));
+  padding: 0.75rem;
+  border: 0.5px solid var(--glass-edge);
+  border-radius: var(--radius);
+  background: var(--glass);
+  box-shadow: var(--glass-shadow);
+  -webkit-backdrop-filter: blur(16px) saturate(1.8);
+  backdrop-filter: blur(16px) saturate(1.8);
+  transform: translateX(-50%);
+}
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .map-card { background: var(--cell); }
+}
+.map-top { top: calc(env(safe-area-inset-top) + 10px); }
+.map-bottom { bottom: calc(var(--tab) + var(--tab-gap) + 10px); padding-block: 0.4rem 0.5rem; }
+.map-card .map-switch { margin-bottom: 0.4rem; }
+.map-card .month-step { margin: 0; }
+.map-card .notice { margin: 0.5rem 0 0; }
+.map-card .readout { margin: 0; background: none; }
+.map-card .readout > div { padding-block: 0.45rem; }
+.map-card .hint { margin: 0; padding-inline: 0.5rem; }
+.map-card .hint + .hint { margin-top: 0.4rem; }
+.map-line { display: flex; align-items: center; gap: 0.25rem; }
+.map-line .hint { flex: 1; }
+
+/* The ⓘ that shows how the map works */
+.info {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  cursor: pointer;
+}
+.info::before {
+  content: "i";
+  display: grid;
+  place-items: center;
+  width: 1.35rem;
+  height: 1.35rem;
+  border: 1.6px solid var(--tint);
+  border-radius: 50%;
+  color: var(--tint);
+  font: 700 0.8rem/1 ui-serif, Georgia, serif;
+}
+.info:active, .info[aria-expanded="true"] { background: var(--fill-3); }
+
+/* Where you are, as in Maps: an arrow on a round button, and a blue dot on the map */
+.locate {
+  position: fixed;
+  right: calc(env(safe-area-inset-right) + 12px);
+  bottom: calc(var(--covered-bottom, 12rem) + 10px);
+  z-index: 5;
+  display: grid;
+  place-items: center;
+  width: 2.9rem;
+  height: 2.9rem;
+  padding: 0;
+  border: 0.5px solid var(--glass-edge);
+  border-radius: 50%;
+  background: var(--glass);
+  box-shadow: var(--glass-shadow);
+  -webkit-backdrop-filter: blur(16px) saturate(1.8);
+  backdrop-filter: blur(16px) saturate(1.8);
+  cursor: pointer;
+}
+.locate::before {
+  content: "";
+  width: 1.3rem;
+  height: 1.3rem;
+  background: var(--blue);
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M21.4 2.6 2.9 10.2c-.9.4-.8 1.6.1 1.9l7.6 2.1 2.1 7.6c.3.9 1.5 1 1.9.1z'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M21.4 2.6 2.9 10.2c-.9.4-.8 1.6.1 1.9l7.6 2.1 2.1 7.6c.3.9 1.5 1 1.9.1z'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+.locate:active { transform: scale(0.94); }
+.locate.busy::before { opacity: 0.4; }
+.locate[hidden] { display: none; }
+
+.here-dot {
+  width: 16px;
+  height: 16px;
+  box-sizing: border-box;
+  border: 3px solid #ffffff;
+  border-radius: 50%;
+  background: var(--blue);
+  box-shadow: 0 0 0 6px rgb(0 122 255 / 22%), 0 1px 4px rgb(0 0 0 / 35%);
+}
+
+/* Speed, top speed and stops, while recording */
+.readout.small { margin-top: -0.75rem; }
+.readout.small strong { font-size: 1.4rem; }

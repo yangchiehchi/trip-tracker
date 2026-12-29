@@ -5,7 +5,7 @@
 
   // Shown under Settings > About. Raise it with each change to the live page. Keep it
   // on one line like this: Settings finds the live version by reading it from app.js.
-  const APP_VERSION = "3.0.0";
+  const APP_VERSION = "3.1.0";
 
   const MAP_VIEW_KEY = "tripTracker.mapView.v1"; // month, total or year: what the Map tab shows
 
@@ -23,6 +23,14 @@
     } catch (_error) {
       // Storage is blocked or full: what's left is moved next time.
     }
+  }
+
+  // Until version 3.1.0 the maps were Google's, and each person entered their own key.
+  // It's no longer used: delete it from this browser.
+  try {
+    localStorage.removeItem("tripTracker.googleMapsKey.v1");
+  } catch (_error) {
+    // Storage is blocked: there's nothing saved to delete.
   }
 
   // Until version 3.0.0 the app also kept cars, chargers and a gas price, under
@@ -96,7 +104,8 @@
       started: item?.started,
       ended: item?.ended,
       points: Array.isArray(item?.points) ? item.points.map((point) => Array.isArray(point) ? point.slice(0, 4) : null) : null,
-      ...(typeof item?.name === "string" && item.name.trim() ? { name: item.name.trim().slice(0, DRIVE_NAME_LENGTH) } : {})
+      ...(typeof item?.name === "string" && item.name.trim() ? { name: item.name.trim().slice(0, DRIVE_NAME_LENGTH) } : {}),
+      ...(DriveStats.clean(item?.stats) ? { stats: DriveStats.finish(item.stats) } : {})
     })).filter(Drives.isDrive);
     if (!drives.length) {
       return { error: saved.length ? "None of the drives in that file could be read." : "There are no drives in that file." };
@@ -117,6 +126,8 @@
 
   const distanceText = (m) => m < 1000 ? `${Math.round(m / 10) * 10} m` : `${(m / 1000).toFixed(1)} km`;
   // Kilometres alone, for the big numbers on the Map tab.
+  const speedText = (ms) => `${Math.round(ms * 3.6)} km/h`;
+  const minutesText = (s) => s < 60 ? `${Math.round(s)} s` : s < 3600 ? `${Math.round(s / 60)} min` : `${Math.floor(s / 3600)} h ${Math.round((s % 3600) / 60)} min`;
   const kmNumber = (m) => m >= 100000 ? String(Math.round(m / 1000)) : (m / 1000).toFixed(1);
   const areaNumber = (km2) => km2 >= 100 ? String(Math.round(km2)) : km2.toFixed(1);
   const areaText = (km2) => `${areaNumber(km2)} km²`;
@@ -315,10 +326,21 @@
       const far = h("strong", {}, distanceText(travelled));
       const time = h("strong", {}, clockText(Date.now() - started));
       const signal = h("p", { class: "signal", role: "status" }, signalText(Drives.status().signal));
+      const speedNow = h("strong", {});
+      const top = h("strong", {});
+      const stops = h("strong", {});
+      const live = () => {
+        const { speed, stats } = Drives.status();
+        speedNow.textContent = speed === null ? "–" : String(Math.round(speed * 3.6));
+        top.textContent = stats ? String(Math.round(stats.topSpeed * 3.6)) : "–";
+        stops.textContent = stats ? String(stats.stops) : "–";
+      };
+      live();
       updateTrack = () => {
         const now = Drives.status();
         far.textContent = distanceText(now.travelled);
         time.textContent = clockText(Date.now() - started);
+        live();
         const text = signalText(now.signal);
         if (signal.textContent !== text) {
           signal.textContent = text;
@@ -330,6 +352,10 @@
         h("div", { class: "readout clock" },
           h("div", {}, h("span", {}, "Distance"), far),
           h("div", {}, h("span", {}, "Time"), time)),
+        h("div", { class: "readout three small" },
+          h("div", {}, h("span", {}, "Speed"), speedNow, h("span", {}, "km/h")),
+          h("div", {}, h("span", {}, "Top speed"), top, h("span", {}, "km/h")),
+          h("div", {}, h("span", {}, "Stops"), stops, h("span", {}, "so far"))),
         h("button", { type: "button", class: "round stop", onclick: stopDrive }, "Stop"),
         signal,
         h("p", { class: "hint" }, KEEPS_SCREEN_ON
@@ -388,7 +414,7 @@
   }
 
   // The fog drawn on its own, without a map under it: for the months of a year, and
-  // when there's no Google Maps key. Framed: the drives to fit in.
+  // when the browser can't show maps. Framed: the drives to fit in.
   function sketch(fog, framed, width, height, label = null) {
     const ratio = Math.min(2, window.devicePixelRatio || 1);
     const canvas = h("canvas", label
@@ -424,68 +450,41 @@
     mapYear ??= mapMonth.year;
     mapYear = Math.min(now.year, Math.max(oldest.year, mapYear));
     const past = Unlock.history(drives, Drives.distance);
+    const notices = [
+      drives.length && drives[0].route ? examplesNotice() : null,
+      drives.length ? null : noticeCard({}, "The whole map is under fog until you drive. ", h("a", { href: "#/track" }, "Track a drive"), " to start unlocking it.")
+    ];
 
-    // Google's map is made once, the first time it's needed, and kept while the month or
-    // the view changes: each new map counts against the key's free amount.
-    const box = h("div", { class: "map", role: "region", "aria-label": "Map of where you’ve driven, with fog where you haven’t" });
-    const message = h("p", { class: "hint", role: "status" });
-    const mapBlock = h("div", { class: "map-block" }, box, message);
+    // Switching between Year and the others lays the screen out again; between Month and
+    // So far, the same map stays.
+    const radios = MAP_VIEWS.map(([value, label]) => {
+      const input = h("input", { type: "radio", name: "mapView", value, checked: value === mapView, onchange: () => setView(value) });
+      return [input, h("label", {}, input, h("span", {}, label))];
+    });
+    const switcher = h("fieldset", { class: "segmented map-switch" }, h("legend", { class: "visually-hidden" }, "Show"),
+      h("div", { class: "segments" }, radios.map(([, label]) => label)));
+    let redraw = () => {};
+    function setView(value) {
+      const relayout = (value === "year") !== (mapView === "year");
+      mapView = value;
+      write(MAP_VIEW_KEY, value);
+      radios.forEach(([input]) => { input.checked = input.value === value; });
+      if (relayout) {
+        render();
+      } else {
+        redraw();
+      }
+    }
+    return mapView === "year"
+      ? yearMap({ drives, now, oldest, past, notices, switcher })
+      : fullMap({ drives, now, oldest, past, notices, switcher, onredraw: (draw) => { redraw = draw; } });
+  }
+
+  // Year: a small sketch of each month's drives, in a list.
+  function yearMap({ drives, now, oldest, past, notices, switcher }) {
     const top = h("div");
     const stats = h("div");
     const grid = h("div", { class: "month-grid" });
-    let fogMap = null;
-    let loading = false;
-    let fallback = !GoogleMaps.key();
-    let pending = null; // the fog to show once Google's map is ready
-
-    const apply = () => {
-      const { fog, framed } = pending;
-      const color = cssColor("--fog");
-      fogMap.show({
-        paint: (ctx, width, height, view) => Unlock.paint(ctx, width, height, view, { fog: color, layers: fog.layers, line: fog.line }),
-        bounds: Unlock.bounds(framed)
-      });
-    };
-
-    const fail = (error) => {
-      if (!box.isConnected) {
-        return;
-      }
-      fallback = true;
-      fogMap = null;
-      message.replaceChildren(...mapsProblem(error), " Until then, here’s a sketch without the roads.");
-      redraw();
-    };
-
-    const showFog = (fog) => {
-      const framed = fog.these.length ? fog.these : fog.layers.flatMap((layer) => layer.drives);
-      if (fallback) {
-        box.classList.add("sketched");
-        box.replaceChildren(sketch(fog, framed, 600, 420, `Sketch of where you’ve driven, by the end of ${monthName(mapMonth)}`));
-        return;
-      }
-      pending = { fog, framed };
-      if (fogMap) {
-        apply();
-      } else if (!loading) {
-        loading = true;
-        GoogleMaps.whenRefused(fail);
-        GoogleMaps.fogMap(box).then((made) => {
-          fogMap = made;
-          if (made && !fallback) {
-            apply();
-          }
-        }).catch(fail);
-      }
-    };
-
-    if (fallback) {
-      message.replaceChildren("A sketch of where you’ve driven. ", h("a", { href: "#/key" }, "Add a Google Maps key"), " to see the roads under the fog.");
-    }
-
-    // Everything from the first month up to this one, for So far.
-    const upTo = (month) => [...past.months.values()].filter((other) => !Unlock.before(month, other));
-
     const monthCard = (summary) => {
       const month = { year: summary.year, month: summary.month };
       const future = Unlock.before(now, month);
@@ -496,36 +495,109 @@
         "aria-label": `${monthName(month)}: ${count ? `${plural(count, "drive")}, ${areaText(summary.newKm2)} new` : "no drives"}`,
         onclick: () => {
           mapMonth = month;
-          setView("month");
+          mapView = "month";
+          write(MAP_VIEW_KEY, "month");
+          render();
         }
       },
       sketch(fog, fog.these, 160, 160),
       h("span", { class: "month-name" }, monthName(month, "short")),
       h("span", {}, count ? `${areaNumber(summary.newKm2)} km² new` : future ? "\u00a0" : "No drives"));
     };
-
     function redraw() {
-      if (mapView === "year") {
-        top.replaceChildren(stepper(String(mapYear), mapYear > oldest.year, mapYear < now.year, (by) => {
-          mapYear += by;
-          redraw();
-        }));
-        mapBlock.hidden = true;
-        const months = Array.from({ length: 12 }, (_, month) => Unlock.monthSummary(past, { year: mapYear, month }));
-        const sum = (key) => months.reduce((total, month) => total + (key === "drives" ? month.drives.length : month[key]), 0);
-        stats.replaceChildren(
-          readout("three",
-            ["Drives", String(sum("drives")), `in ${mapYear}`],
-            ["Distance", kmNumber(sum("metres")), "km"],
-            ["New area", areaNumber(sum("newKm2")), "km²"]),
-          h("p", { class: "hint" }, `${areaText(months[11].totalKm2)} unlocked in all by the end of ${mapYear}. Tap a month to see it on the map.`));
-        grid.replaceChildren(...months.map(monthCard));
-        grid.hidden = false;
+      top.replaceChildren(stepper(String(mapYear), mapYear > oldest.year, mapYear < now.year, (by) => {
+        mapYear += by;
+        redraw();
+      }));
+      const months = Array.from({ length: 12 }, (_, month) => Unlock.monthSummary(past, { year: mapYear, month }));
+      const sum = (key) => months.reduce((total, month) => total + (key === "drives" ? month.drives.length : month[key]), 0);
+      stats.replaceChildren(
+        readout("three",
+          ["Drives", String(sum("drives")), `in ${mapYear}`],
+          ["Distance", kmNumber(sum("metres")), "km"],
+          ["New area", areaNumber(sum("newKm2")), "km²"]),
+        h("p", { class: "hint" }, `${areaText(months[11].totalKm2)} unlocked in all by the end of ${mapYear}. Tap a month to see it on the map.`));
+      grid.replaceChildren(...months.map(monthCard));
+    }
+    redraw();
+    return [title("Map"), notices, switcher, top, grid, stats];
+  }
+
+  // Month and So far: the map fills the screen, with the controls on a card at the top
+  // and the month's numbers on one at the bottom. The drives are framed between them.
+  function fullMap({ drives, now, oldest, past, notices, switcher, onredraw }) {
+    document.body.classList.add("full-map");
+    const usable = Maps.available();
+    const fogMap = usable ? Maps.fogMap() : null;
+    const area = h("div", { class: "full-map-area", role: "region", "aria-label": "Map of where you’ve driven, with fog where you haven’t" },
+      fogMap ? fogMap.node : null);
+    const step = h("div");
+    const numbers = h("div");
+    const summaryLine = h("p", { class: "hint" });
+    const more = h("p", { class: "hint", id: "mapMore", hidden: true });
+    const located = h("p", { class: "hint", role: "status" });
+    const info = h("button", {
+      type: "button", class: "info", "aria-label": "How the map works", "aria-expanded": "false", "aria-controls": "mapMore",
+      onclick: () => {
+        more.hidden = !more.hidden;
+        info.setAttribute("aria-expanded", String(!more.hidden));
+        measure();
+      }
+    });
+    const locate = h("button", {
+      type: "button", class: "locate", "aria-label": "Show where you are", hidden: !fogMap,
+      onclick: async () => {
+        locate.classList.add("busy");
+        const found = await fogMap.locate();
+        locate.classList.remove("busy");
+        located.textContent = found ? "" : "Your location isn’t available. Check that this site may use it.";
+        measure();
+      }
+    });
+    const topCard = h("div", { class: "map-card map-top" }, switcher, step, notices);
+    const bottomCard = h("div", { class: "map-card map-bottom" }, numbers, h("div", { class: "map-line" }, summaryLine, info), more, located);
+    let covered = { top: 0, bottom: 0 };
+    let shown = null; // { fog, framed }
+
+    // How much of the map the cards cover, for framing the drives between them.
+    function measure() {
+      if (!area.isConnected) {
         return;
       }
-      grid.hidden = true;
-      mapBlock.hidden = false;
-      top.replaceChildren(stepper(monthName(mapMonth), Unlock.before(oldest, mapMonth), Unlock.before(mapMonth, now), (by) => {
+      const height = area.clientHeight;
+      const next = {
+        top: Math.round(topCard.getBoundingClientRect().bottom),
+        bottom: Math.round(height - bottomCard.getBoundingClientRect().top)
+      };
+      document.body.style.setProperty("--covered-bottom", `${next.bottom}px`);
+      if (next.top !== covered.top || next.bottom !== covered.bottom) {
+        covered = next;
+        fogMap?.cover(covered);
+        if (shown && !fogMap) {
+          paintSketch();
+        }
+      }
+    }
+    const watcher = "ResizeObserver" in window ? new ResizeObserver(measure) : null;
+
+    function paintSketch() {
+      const { fog, framed } = shown;
+      const width = area.clientWidth;
+      const height = area.clientHeight;
+      if (!width || !height) {
+        return;
+      }
+      const ratio = Math.min(2, window.devicePixelRatio || 1);
+      const canvas = h("canvas", { class: "sketch", width: width * ratio, height: height * ratio, "aria-hidden": "true" });
+      const ctx = canvas.getContext("2d");
+      ctx.scale(ratio, ratio);
+      const view = Unlock.fit(framed, width, Math.max(1, height - covered.top - covered.bottom)) || { scale: 1, x: 0, y: 0 };
+      Unlock.paint(ctx, width, height, { ...view, y: view.y - covered.top }, { fog: cssColor("--fog-sketch"), layers: fog.layers, line: fog.line });
+      area.replaceChildren(canvas);
+    }
+
+    function redraw() {
+      step.replaceChildren(stepper(monthName(mapMonth), Unlock.before(oldest, mapMonth), Unlock.before(mapMonth, now), (by) => {
         mapMonth = Unlock.shift(mapMonth, by);
         mapYear = mapMonth.year;
         redraw();
@@ -533,47 +605,49 @@
       const summary = Unlock.monthSummary(past, mapMonth);
       const name = monthName(mapMonth);
       if (mapView === "total") {
-        const before = upTo(mapMonth);
-        stats.replaceChildren(
-          readout("three",
-            ["Drives", String(before.reduce((total, month) => total + month.drives.length, 0)), "in all"],
-            ["Distance", kmNumber(before.reduce((total, month) => total + month.metres, 0)), "km"],
-            ["Unlocked", areaNumber(summary.totalKm2), "km²"]),
-          h("p", { class: "hint" }, `Everything you’d unlocked by the end of ${name}. The line shows that month’s drives. ${HOW_IT_WORKS}`));
+        const before = [...past.months.values()].filter((other) => !Unlock.before(mapMonth, other));
+        numbers.replaceChildren(readout("three",
+          ["Drives", String(before.reduce((total, month) => total + month.drives.length, 0)), "in all"],
+          ["Distance", kmNumber(before.reduce((total, month) => total + month.metres, 0)), "km"],
+          ["Unlocked", areaNumber(summary.totalKm2), "km²"]));
+        summaryLine.textContent = `Everything you’d unlocked by the end of ${name}. The line shows that month’s drives.`;
+        more.textContent = HOW_IT_WORKS;
       } else {
-        stats.replaceChildren(
-          readout("three",
-            ["Drives", String(summary.drives.length), "this month"],
-            ["Distance", kmNumber(summary.metres), "km"],
-            ["New area", areaNumber(summary.newKm2), "km²"]),
-          h("p", { class: "hint" }, `${summary.drives.length ? "" : "No drives this month. "}${areaText(summary.totalKm2)} unlocked in all by the end of ${name}. The faded parts were unlocked in earlier months. ${HOW_IT_WORKS}`));
+        numbers.replaceChildren(readout("three",
+          ["Drives", String(summary.drives.length), "this month"],
+          ["Distance", kmNumber(summary.metres), "km"],
+          ["New area", areaNumber(summary.newKm2), "km²"]));
+        summaryLine.textContent = `${summary.drives.length ? "" : "No drives this month. "}${areaText(summary.totalKm2)} unlocked in all by the end of ${name}.`;
+        more.textContent = `The faded parts were unlocked in earlier months. ${HOW_IT_WORKS}`;
       }
-      showFog(fogFor(drives, mapMonth, mapView));
+      const fog = fogFor(drives, mapMonth, mapView);
+      const framed = fog.these.length ? fog.these : fog.layers.flatMap((layer) => layer.drives);
+      shown = { fog, framed };
+      requestAnimationFrame(() => {
+        measure();
+        if (fogMap) {
+          const color = cssColor("--fog");
+          fogMap.show({
+            paint: (ctx, width, height, view) => Unlock.paint(ctx, width, height, view, { fog: color, layers: fog.layers, line: fog.line }),
+            bounds: Unlock.bounds(framed),
+            padding: covered
+          });
+        } else {
+          paintSketch();
+        }
+      });
     }
 
-    const radios = MAP_VIEWS.map(([value, label]) => {
-      const input = h("input", { type: "radio", name: "mapView", value, checked: value === mapView, onchange: () => setView(value) });
-      return [input, h("label", {}, input, h("span", {}, label))];
-    });
-    function setView(value) {
-      mapView = value;
-      write(MAP_VIEW_KEY, value);
-      radios.forEach(([input]) => { input.checked = input.value === value; });
-      redraw();
-    }
-
+    onredraw(redraw);
     redraw();
-    return [
-      title("Map"),
-      drives.length && drives[0].route ? examplesNotice() : null,
-      drives.length ? null : noticeCard({}, "The whole map is under fog until you drive. ", h("a", { href: "#/track" }, "Track a drive"), " to start unlocking it."),
-      h("fieldset", { class: "segmented map-switch" }, h("legend", { class: "visually-hidden" }, "Show"),
-        h("div", { class: "segments" }, radios.map(([, label]) => label))),
-      top,
-      mapBlock,
-      grid,
-      stats
-    ];
+    requestAnimationFrame(() => {
+      watcher?.observe(topCard);
+      watcher?.observe(bottomCard);
+      watcher?.observe(area);
+    });
+    const heading = title("Map");
+    heading.classList.add("visually-hidden");
+    return [heading, area, topCard, locate, bottomCard];
   }
 
   // ---------------------------------------------------------------- Drives
@@ -710,6 +784,7 @@
         fact("Time", driveTime(drive)),
         hours > 0 ? fact("Average speed", `${Math.round(metres / 1000 / hours)} km/h`) : null,
         fact("New area unlocked", fresh > 0 ? areaText(fresh) : "None"))),
+      drivingGroup(drive.stats, metres),
       group({}, h("button", { type: "button", class: "row tinted plain", onclick: () => {
         mapMonth = month;
         mapYear = month.year;
@@ -722,21 +797,40 @@
     ];
   }
 
-  // The route on Google's map, or sketched under its fog without a key.
+  // Stops, top speed, braking and more, for drives recorded from version 3.1.0 on.
+  function drivingGroup(stats, metres) {
+    if (!DriveStats.clean(stats)) {
+      return null;
+    }
+    const moving = stats.movingS > 0 ? stats.movingS : null;
+    return group({
+      header: "Driving",
+      footer: "Measured with the GPS while recording. Braking counts each stop from 20 km/h or faster, from the speed you slowed down from to standing still. Hard brakes and starts change speed by more than 0.3 g."
+    },
+    h("dl", {},
+      fact("Top speed", speedText(stats.topSpeed)),
+      moving ? fact("Average moving speed", speedText(metres / moving)) : null,
+      moving ? fact("Time moving", minutesText(stats.movingS)) : null,
+      fact("Stops", String(stats.stops)),
+      stats.stops ? fact("Time stopped", minutesText(stats.stoppedS)) : null,
+      stats.brakes ? fact("Average braking distance", `${Math.round(stats.brakeM / stats.brakes)} m`) : null,
+      stats.shortestBrake ? fact("Shortest braking distance", `${stats.shortestBrake[0]} m, from ${speedText(stats.shortestBrake[1])}`) : null,
+      fact("Hard brakes", String(stats.hardBrakes)),
+      fact("Hard starts", String(stats.hardStarts)),
+      stats.hardestBrake > 0.5 ? fact("Hardest braking", `${(stats.hardestBrake / DriveStats.G).toFixed(2)} g`) : null));
+  }
+
+  // The route on the map, or sketched under its fog if the browser can't show maps.
   function routeMap(drive, label) {
     const box = h("div", { class: "map", role: "region", "aria-label": label });
-    const message = h("p", { class: "hint", role: "status" });
-    const sketched = () => {
+    if (!Maps.available()) {
       box.classList.add("sketched");
       box.replaceChildren(sketch({
         layers: [{ drives: [drive], clear: 1 }],
         line: { drives: [drive], color: cssColor("--route"), width: 3 }
       }, [drive], 600, 420, label));
-    };
-    if (!GoogleMaps.key()) {
-      sketched();
-      message.replaceChildren(h("a", { href: "#/key" }, "Add a Google Maps key"), " to see the roads.");
-      return h("div", { class: "map-block" }, box, message);
+      return h("div", { class: "map-block" }, box,
+        h("p", { class: "hint" }, "Your browser can’t show maps, so here’s a sketch of the route."));
     }
     // Cut where GPS was lost, so those parts can be dashed.
     const parts = [];
@@ -752,23 +846,17 @@
     }
     const color = cssColor("--route");
     const lines = [
-      ...parts.filter((part) => !part.gap).map(({ spots }) => ({ spots, color: "#ffffff", width: 9 })),
-      ...parts.map(({ spots, gap }) => ({ spots, color, width: 5, dashed: gap }))
+      ...parts.filter((part) => !part.gap).map(({ spots }) => ({ spots, color: "#ffffff", width: 8 })),
+      ...parts.map(({ spots, gap }) => ({ spots, color, width: 4.5, dashed: gap }))
     ];
     const marks = [
       { spot: drive.points[0], text: "Start", color: "#ffffff" },
       { spot: drive.points.at(-1), text: "Stop", color: "#f0c040" }
     ];
-    const fail = (error) => {
-      if (!box.isConnected) {
-        return;
-      }
-      message.replaceChildren(...mapsProblem(error));
-      sketched();
-    };
-    GoogleMaps.whenRefused(fail);
-    GoogleMaps.draw(box, lines, marks).catch(fail);
-    return h("div", { class: "map-block" }, box, message);
+    const map = Maps.routeMap();
+    box.append(map.node);
+    map.show({ lines, marks, bounds: Unlock.bounds([drive]) });
+    return h("div", { class: "map-block" }, box);
   }
 
   // A recorded drive's name and times. The GPS route, and the distance measured from it,
@@ -965,58 +1053,7 @@
     } }, "Delete this drive"));
   }
 
-  // ---------------------------------------------------------------- Google Maps key
 
-  // What to show when Google Maps can't be used.
-  function mapsProblem(error) {
-    const { message, aboutKey } = GoogleMaps.explain(error);
-    return aboutKey
-      ? [`${message} `, h("a", { href: "#/key" }, GoogleMaps.key() ? "Change the key" : "Add a key"), "."]
-      : [message];
-  }
-
-  function keyScreen() {
-    const has = Boolean(GoogleMaps.key());
-    const save = (value) => {
-      if (!GoogleMaps.setKey(value)) {
-        alert("Your browser couldn’t save that.");
-        return;
-      }
-      location.hash = value ? "#/map" : "#/key";
-      location.reload(); // Google Maps can only be loaded with one key at a time
-    };
-    const input = h("input", {
-      id: "mapsKey", name: "mapsKey", type: "password", autocomplete: "off", spellcheck: "false", placeholder: "Paste it here", "aria-describedby": "mapsKey-error"
-    });
-    const error = h("p", { class: "error", id: "mapsKey-error" });
-    return [
-      backLink("settings", "Settings"),
-      title("Google Maps key"),
-      h("p", { class: "subtitle" }, has
-        ? "This device has a key saved."
-        : "The roads under the fog come from Google, which needs a key from your own Google account. Without one, the app draws a sketch instead."),
-      h("form", { novalidate: true, onsubmit: (event) => {
-        event.preventDefault();
-        const value = input.value.trim();
-        if (!/^[\w-]{30,100}$/.test(value)) {
-          input.setAttribute("aria-invalid", "true");
-          error.textContent = "That doesn’t look like a key. Copy the whole key from Google Cloud.";
-          input.focus();
-          return;
-        }
-        save(value);
-      } },
-      group({ footer: "The key is saved only in this browser and sent only to Google. It isn’t part of this website, and it’s left out of exports. Enter it again on each device you use." },
-        h("div", { class: "row field text" }, h("label", { for: "mapsKey" }, has ? "New key" : "Key"), h("div", { class: "entry" }, input), error)),
-      h("div", { class: "actions" },
-        h("button", { type: "submit" }, has ? "Replace the key" : "Save the key")),
-      has ? destroyRow(h("button", { type: "button", class: "row danger", onclick: () => {
-        if (confirm("Remove the key from this device?")) {
-          save("");
-        }
-      } }, "Remove the key")) : null)
-    ];
-  }
 
   // ---------------------------------------------------------------- Settings
 
@@ -1090,14 +1127,12 @@
       outcome,
       group({
         header: "Maps",
-        footer: GoogleMaps.key()
-          ? "Saved on this device. It’s never exported."
-          : "Needed on each device to see the roads under the fog. Without one, the app draws a sketch. It’s never exported."
-      }, linkRow("#/key", "Google Maps key", GoogleMaps.key() ? "Saved" : "Not added")),
+        footer: "The maps come from OpenFreeMap, with data from OpenStreetMap. They see which area a map shows, but not your drives or where you are."
+      }, h("a", { class: "row", href: "https://openfreemap.org", target: "_blank", rel: "noopener" }, h("span", {}, "OpenFreeMap"))),
       aboutGroup(),
       group({
         cls: "destroy",
-        footer: "Deletes everything this app saved on this device: your drives and the Google Maps key. It then starts again as new. Export first to keep a copy."
+        footer: "Deletes everything this app saved on this device: your drives and settings. It then starts again as new. Export first to keep a copy."
       }, h("button", { type: "button", class: "row danger", onclick: resetApp }, "Reset App"))
     ];
   }
@@ -1124,7 +1159,7 @@
       alert("A drive is being recorded. Stop it on the Track tab first.");
       return;
     }
-    if (!confirm("Reset the app? This deletes all your drives on this device, and the Google Maps key. It can’t be undone.")) {
+    if (!confirm("Reset the app? This deletes all your drives on this device. It can’t be undone.")) {
       return;
     }
     try {
@@ -1316,7 +1351,7 @@
     ios: {
       label: "iPhone",
       note: ["On iPhone, the installed app keeps its own copy of your data, apart from Safari. If you’ve recorded drives here, ",
-        h("a", { href: "#/settings" }, "export them"), " first, then import the file in the app. The Google Maps key needs entering again too."],
+        h("a", { href: "#/settings" }, "export them"), " first, then import the file in the app."],
       pictures: [
         {
           src: "install/ios-1.svg", alt: "Safari, with the More button at the bottom right ringed, and Share ringed in the menu it opens",
@@ -1421,15 +1456,12 @@
     if (area === "settings") {
       return settingsScreen();
     }
-    if (area === "key") {
-      return keyScreen();
-    }
     return area === "install" ? installScreen() : null;
   }
 
   function markTab(path) {
     const area = path.split("/")[0];
-    const tab = area === "key" || area === "install" ? "settings" : area;
+    const tab = area === "install" ? "settings" : area;
     for (const link of tabs) {
       if (link.dataset.tab === tab) {
         link.setAttribute("aria-current", "page");
@@ -1466,6 +1498,7 @@
     clearInterval(ticking);
     updateTrack = null;
     document.body.classList.remove("selecting"); // the list's Select puts it back
+    document.body.classList.remove("full-map"); // the Map tab puts it back
     let path = location.hash.replace(/^#\/?/, "");
     let screen = path ? screenFor(path) : null;
     if (!screen) {
